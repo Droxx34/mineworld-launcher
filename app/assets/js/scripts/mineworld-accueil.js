@@ -517,7 +517,7 @@
             curseur.value = Math.min(max, Math.max(min, go || 4))
             majCurseur()
             const total = Math.round(require('os').totalmem() / 1073741824)
-            document.getElementById('mwRamDetail').textContent = '8 Go conseillés avec les textures en haute définition · ' + total + ' Go sur ce PC'
+            document.getElementById('mwRamDetail').textContent = '4 à 6 Go conseillés, jamais plus de la moitié de la mémoire du PC · ' + total + ' Go sur ce PC'
             // crédits demandés par les licences (packs de textures CC BY, Helios en MIT)
             const boite = document.getElementById('mwCredits')
             boite.replaceChildren()
