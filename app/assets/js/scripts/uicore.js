@@ -108,8 +108,8 @@ function mwInstallerAuto(info){
     mwInstallPrevue = true
     const essayer = () => {
         const bouton = document.getElementById('launch_button')
-        if(bouton != null && bouton.hasAttribute('encours')){
-            // un lancement est en cours : on attend qu'il soit fini
+        if((bouton != null && bouton.hasAttribute('encours')) || (window.mwJeuOuvert != null && window.mwJeuOuvert())){
+            // un lancement est en cours ou un jeu est ouvert : on attend qu'il soit fini
             setTimeout(essayer, 5000)
             return
         }

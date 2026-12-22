@@ -69,6 +69,7 @@ function toggleLaunchArea(loading){
         if(pret != null) pret.style.display = 'flex'
         bouton.removeAttribute('encours')
     }
+    mwMajBouton()
 }
 
 /**
@@ -107,22 +108,31 @@ function setDownloadPercentage(percent){
  * @param {boolean} val True to enable, false to disable.
  */
 function setLaunchEnabled(val){
-    document.getElementById('launch_button').disabled = !val || mwJeuLance
+    mwServeurPret = val
+    mwMajBouton()
 }
 
 /**
- * MineWorld (20/11/2026, Jonathan) : Minecraft tourne. Le bouton reste grisé (« MINECRAFT EST LANCÉ ») jusqu'à la
- * fermeture du jeu, pour qu'on ne clique pas plusieurs fois sur JOUER.
- *
- * @param {boolean} lance true pendant que le jeu tourne
+ * MineWorld (20/11/2026 ; 22/12/2026 : un jeu par compte) : les Minecraft ouverts, un par compte. Pour un
+ * compte déjà en jeu, le bouton reste grisé (« MINECRAFT EST LANCÉ ») jusqu'à la fermeture de son jeu ; pour un autre
+ * compte, il redevient JOUER.
  */
-let mwJeuLance = false
-function mwJeuEnCours(lance){
-    mwJeuLance = lance
+const mwJeux = new Map()   // identifiant du compte → processus de son jeu
+let mwServeurPret = true
+let mwClicEnCours = false
+
+/** Remet le bouton JOUER dans l'état du compte choisi. */
+function mwMajBouton(){
+    const compte = ConfigManager.getModeLancement() === 'officiel' ? null : ConfigManager.getSelectedAccount()
+    const lance = compte != null && mwJeux.has(compte.uuid)
     const bouton = document.getElementById('launch_button')
-    bouton.toggleAttribute('jeulance', lance)
-    bouton.disabled = lance
+    bouton.toggleAttribute('jeulance', lance && !bouton.hasAttribute('encours'))
+    bouton.disabled = !mwServeurPret || lance
+    bouton.title = lance ? 'Ce compte est déjà en jeu. Choisis un autre compte pour ouvrir un deuxième Minecraft.' : ''
 }
+
+/** Un Minecraft lancé par ce launcher tourne-t-il encore ? (uicore.js : pas de mise à jour du launcher pendant ce temps) */
+window.mwJeuOuvert = () => mwJeux.size > 0
 
 /** MineWorld (20/11/2026) : le launcher se range dans la barre des tâches au clic sur JOUER (la barre de progression y reste). */
 function mwReduire(){
@@ -147,7 +157,12 @@ document.getElementById('launch_button').addEventListener('click', async e => {
         await window.mwLancerOfficiel()
         return
     }
-    if(mwJeuLance){
+    // MineWorld (22/12/2026) : un seul lancement à la fois, et jamais deux jeux avec le même compte
+    if(mwClicEnCours || document.getElementById('launch_button').hasAttribute('encours')){
+        return
+    }
+    if(ConfigManager.getSelectedAccount() != null && mwJeux.has(ConfigManager.getSelectedAccount().uuid)){
+        mwMajBouton()
         return
     }
     // MineWorld : sans compte choisi, JOUER mène à la connexion Microsoft au lieu de lancer le jeu.
@@ -160,18 +175,22 @@ document.getElementById('launch_button').addEventListener('click', async e => {
         return
     }
     loggerLanding.info('Launching game..')
-    // MineWorld (20/11/2026, Jonathan) : à chaque clic sur JOUER, on cherche une mise à jour du launcher (elle s'installe
-    // après la partie) et on revalide le compte (jeton Microsoft rafraîchi s'il a expiré).
+    // MineWorld (20/11/2026) : à chaque clic sur JOUER, on cherche une mise à jour du launcher (elle s'installe
+    // après la partie) et on revalide le compte (jeton rafraîchi s'il a expiré ou si Minecraft le refuse).
     try {
         ipcRenderer.send('autoUpdateAction', 'checkForUpdate')
     } catch(e) { /* pas de recherche possible */ }
     if(typeof validateSelectedAccount === 'function'){
+        mwClicEnCours = true
         try {
+            await AuthManager.verifierJeton()
             if(!await validateSelectedAccount()){
                 return
             }
         } catch(e) {
             loggerLanding.warn('Validation du compte impossible, on continue.', e)
+        } finally {
+            mwClicEnCours = false
         }
     }
     try {
@@ -215,6 +234,7 @@ document.getElementById('avatarOverlay').onclick = async e => {
 
 // Bind selected account
 function updateSelectedAccount(authUser){
+    mwMajBouton()
     // MineWorld : tête du joueur et badge du type de compte dans la carte en bas du menu.
     let username = Lang.queryJS('landing.selectedAccount.noAccountSelected')
     const avatar = document.getElementById('avatarContainer')
@@ -358,7 +378,6 @@ let serverStatusListener = setInterval(() => refreshServerStatus(true), 300000)
  */
 function showLaunchFailure(title, desc){
     mwRevenir()
-    mwJeuEnCours(false)
     setOverlayContent(
         title,
         desc,
@@ -576,8 +595,6 @@ async function downloadJava(effectiveJavaOptions, launchAfter = true) {
 
 }
 
-// Keep reference to Minecraft Process
-let proc
 // Is DiscordRPC enabled
 let hasRPC = false
 // Joined server regex
@@ -585,6 +602,8 @@ let hasRPC = false
 const GAME_JOINED_REGEX = /\[.+\]: Sound engine started/
 const GAME_LAUNCH_REGEX = /^\[.+\]: (?:MinecraftForge .+ Initialized|ModLauncher .+ starting: .+|Loading Minecraft .+ with Fabric Loader .+)$/
 const MIN_LINGER = 5000
+// MineWorld (22/12/2026) : si la ligne de démarrage du jeu n'est pas vue, le lancement est tenu pour fini après ce délai.
+const MAX_LINGER = 30000
 
 async function dlAsync(login = true) {
 
@@ -607,6 +626,8 @@ async function dlAsync(login = true) {
     }
 
     const serv = distro.getServerById(ConfigManager.getSelectedServer())
+    // MineWorld (22/12/2026) : le compte est retenu dès le début, même si le joueur en choisit un autre pendant la préparation
+    const authUser = ConfigManager.getSelectedAccount()
 
     if(login) {
         if(ConfigManager.getSelectedAccount() == null){
@@ -705,7 +726,6 @@ async function dlAsync(login = true) {
     const versionData = await mojangIndexProcessor.getVersionJson()
 
     if(login) {
-        const authUser = ConfigManager.getSelectedAccount()
         loggerLaunchSuite.info(`Sending selected account (${authUser.displayName}) to ProcessBuilder.`)
         let pb = new ProcessBuilder(serv, versionData, modLoaderData, authUser, remote.app.getVersion())
         setLaunchDetails(Lang.queryJS('landing.dlAsync.launchingGame'))
@@ -713,7 +733,12 @@ async function dlAsync(login = true) {
         // const SERVER_JOINED_REGEX = /\[.+\]: \[CHAT\] [a-zA-Z0-9_]{1,16} joined the game/
         const SERVER_JOINED_REGEX = new RegExp(`\\[.+\\]: \\[CHAT\\] ${authUser.displayName} joined the game`)
 
+        // MineWorld (22/12/2026) : chaque jeu garde son propre processus ; son lancement ne se termine qu'une fois
+        let proc
+        let charge = false
         const onLoadComplete = () => {
+            if(charge) return
+            charge = true
             toggleLaunchArea(false)
             if(hasRPC){
                 DiscordWrapper.updateDetails(Lang.queryJS('landing.discord.loading'))
@@ -729,7 +754,8 @@ async function dlAsync(login = true) {
         // the client application has started, and we can hide
         // the progress bar stuff.
         const tempListener = function(data){
-            if(GAME_LAUNCH_REGEX.test(data.trim())){
+            // MineWorld (22/12/2026) : ligne par ligne, la sortie du jeu arrive souvent en plusieurs lignes d'un coup
+            if(data.split(/\r?\n/).some(l => GAME_LAUNCH_REGEX.test(l.trim()))){
                 const diff = Date.now()-start
                 if(diff < MIN_LINGER) {
                     setTimeout(onLoadComplete, MIN_LINGER-diff)
@@ -741,6 +767,7 @@ async function dlAsync(login = true) {
 
         // Listener for Discord RPC.
         const gameStateChange = function(data){
+            if(!hasRPC) return
             data = data.trim()
             if(SERVER_JOINED_REGEX.test(data)){
                 DiscordWrapper.updateDetails(Lang.queryJS('landing.discord.joined'))
@@ -765,28 +792,32 @@ async function dlAsync(login = true) {
             proc.stdout.on('data', tempListener)
             proc.stderr.on('data', gameErrorListener)
 
-            // MineWorld (20/11/2026) : bouton grisé tant que le jeu tourne ; il redevient JOUER à la fermeture
-            mwJeuEnCours(true)
-            const procJeu = proc
-            procJeu.on('close', () => {
-                toggleLaunchArea(false)
-                mwJeuEnCours(false)
-                // le jeu fermé, le launcher revient : on peut relancer tout de suite (jeton renouvelé au clic)
-                mwRevenir()
+            // MineWorld (20/11/2026) : bouton grisé tant que le jeu de ce compte tourne ; il redevient JOUER à la fermeture
+            mwJeux.set(authUser.uuid, proc)
+            mwMajBouton()
+            const delai = setTimeout(onLoadComplete, MAX_LINGER)
+            proc.on('close', () => {
+                clearTimeout(delai)
+                mwJeux.delete(authUser.uuid)
+                onLoadComplete()
+                mwMajBouton()
+                if(mwJeux.size === 0){
+                    // plus aucun jeu ouvert : le launcher revient, on peut relancer tout de suite (jeton renouvelé au clic)
+                    mwRevenir()
+                    if(hasRPC){
+                        loggerLaunchSuite.info('Shutting down Discord Rich Presence..')
+                        DiscordWrapper.shutdownRPC()
+                        hasRPC = false
+                    }
+                }
             })
 
             setLaunchDetails(Lang.queryJS('landing.dlAsync.doneEnjoyServer'))
 
             // Init Discord Hook
-            if(distro.rawDistribution.discord != null && serv.rawServer.discord != null){
+            if(!hasRPC && distro.rawDistribution.discord != null && serv.rawServer.discord != null){
                 DiscordWrapper.initRPC(distro.rawDistribution.discord, serv.rawServer.discord)
                 hasRPC = true
-                proc.on('close', (code, signal) => {
-                    loggerLaunchSuite.info('Shutting down Discord Rich Presence..')
-                    DiscordWrapper.shutdownRPC()
-                    hasRPC = false
-                    proc = null
-                })
             }
 
         } catch(err) {
