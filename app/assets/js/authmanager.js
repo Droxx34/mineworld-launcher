@@ -417,6 +417,22 @@ async function validateSelectedMicrosoftAccount(){
 }
 
 /**
+ * MineWorld (22/12/2026) : demande à Minecraft si le jeton du compte choisi est encore accepté. S'il est refusé (401) alors
+ * que sa date est bonne, il est marqué expiré : validateSelected le renouvelle avec le jeton Microsoft.
+ */
+exports.verifierJeton = async function(){
+    const compte = ConfigManager.getSelectedAccount()
+    if(compte == null || compte.type !== 'microsoft' || Date.now() >= compte.expiresAt) return
+    const rep = await MicrosoftAuth.getMCProfile(compte.accessToken)
+    const code = rep.error != null && rep.error.response != null ? rep.error.response.statusCode : null
+    if(rep.responseStatus === RestResponseStatus.ERROR && code === 401){
+        log.info('Jeton Minecraft refusé, on le renouvelle.')
+        compte.expiresAt = 0
+        compte.microsoft.expires_at = 0
+    }
+}
+
+/**
  * Validate the selected auth account.
  * 
  * @returns {Promise.<boolean>} Promise which resolves to true if the access token is valid,
