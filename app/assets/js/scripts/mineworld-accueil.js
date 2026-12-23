@@ -447,6 +447,7 @@
         const comptes = Object.values(ConfigManager.getAuthAccounts() || {})
         const choisi = ConfigManager.getSelectedAccount()
         document.getElementById('mwAjoutCompte').hidden = officiel
+        document.getElementById('mwReglageJeuxEnPlus').hidden = officiel
         document.getElementById('mwNoteComptes').textContent = officiel
             ? 'En mode « launcher officiel », le compte se choisit dans le launcher officiel.'
             : 'Pour te déconnecter d\'un compte : onglet Launcher › Réglages avancés › Compte.'
@@ -464,10 +465,19 @@
                 tete.style.backgroundImage = `url('https://mc-heads.net/avatar/${c.uuid}/64')`
             }
             l.appendChild(tete)
+            const jeux = window.mwEtatJeux(c.uuid)
             const t = el('div', 'mwCptTexte')
             t.appendChild(el('span', 'mwCptNom', c.displayName || 'Compte'))
-            t.appendChild(el('span', 'mwCptType', (c.type === 'microsoft' ? 'Compte Microsoft' : 'Compte hors ligne') + (actif ? ' · utilisé pour jouer' : '')))
+            t.appendChild(el('span', 'mwCptType', (c.type === 'microsoft' ? 'Compte Microsoft' : 'Compte hors ligne') + (actif ? ' · utilisé pour jouer' : '')
+                + (jeux.ouverts === 0 ? '' : jeux.ouverts === 1 ? ' · 1 jeu ouvert' : ` · ${jeux.ouverts} jeux ouverts`)))
             l.appendChild(t)
+            // (23/12/2026) un autre Minecraft avec le même compte ; le serveur n'accepte que les administrateurs
+            if(actif && jeux.normal && ConfigManager.getJeuxEnPlus()){
+                const plus = bouton('+ Jeu en plus', 'mwBoutonGris', () => window.mwJeuEnPlus())
+                plus.disabled = jeux.maximum || !jeux.libre
+                plus.title = jeux.maximum ? 'Deux jeux en plus au maximum.' : 'Entre d\'abord en ville avec ton jeu principal.'
+                l.appendChild(plus)
+            }
             if(actif){
                 l.appendChild(el('span', 'mwPetitBadge mwVert', 'ACTIF'))
             } else {
@@ -478,6 +488,11 @@
             }
             boite.appendChild(l)
         }
+    }
+
+    // (23/12/2026) landing.js prévient quand un jeu s'ouvre ou se ferme
+    window.mwMajComptes = () => {
+        if(!document.getElementById('mwPage_parametres').hidden) afficherComptes()
     }
 
     document.getElementById('mwAjoutCompte').addEventListener('click', () => {
@@ -496,6 +511,7 @@
         afficherComptes()
         document.getElementById('mwPleinEcran').toggleAttribute('actif', ConfigManager.getFullscreen())
         document.getElementById('mwVersionsEssai').toggleAttribute('actif', ConfigManager.getAllowPrerelease())
+        document.getElementById('mwJeuxEnPlus').toggleAttribute('actif', ConfigManager.getJeuxEnPlus())
         try {
             document.getElementById('mwVersionLauncher').textContent = 'Version ' + remote.app.getVersion()
         } catch(e) { /* rien */ }
@@ -547,6 +563,13 @@
         ConfigManager.setFullscreen(!ConfigManager.getFullscreen())
         ConfigManager.save()
         this.toggleAttribute('actif', ConfigManager.getFullscreen())
+    })
+
+    document.getElementById('mwJeuxEnPlus').addEventListener('click', function(){
+        ConfigManager.setJeuxEnPlus(!ConfigManager.getJeuxEnPlus())
+        ConfigManager.save()
+        this.toggleAttribute('actif', ConfigManager.getJeuxEnPlus())
+        afficherComptes()
     })
 
     document.getElementById('mwVersionsEssai').addEventListener('click', function(){

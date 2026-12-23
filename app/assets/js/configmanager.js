@@ -89,7 +89,9 @@ const DEFAULT_CONFIG = {
             dataDirectory: dataPath,
             // MineWorld (13/11/2026) : 'officiel' (par le launcher officiel de Minecraft) ou 'direct'.
             // (17/11/2026) Microsoft a validé le launcher : 'direct' par défaut.
-            mwModeLancement: 'direct'
+            mwModeLancement: 'direct',
+            // MineWorld (23/12/2026) : bouton « + Jeu en plus » (administrateurs) ; éteint par défaut.
+            mwJeuxEnPlus: false
         }
     },
     newsCache: {
@@ -817,4 +819,21 @@ exports.getModeLancement = function(){
  */
 exports.setModeLancement = function(mode){
     config.settings.launcher.mwModeLancement = mode === 'direct' ? 'direct' : 'officiel'
+}
+
+/**
+ * MineWorld (23/12/2026) : jeux en plus avec un seul compte. Ce réglage ne montre que le bouton ; c'est le serveur qui
+ * vérifie que le compte est administrateur.
+ *
+ * @returns {boolean} Vrai si le bouton « + Jeu en plus » est montré.
+ */
+exports.getJeuxEnPlus = function(){
+    return config.settings.launcher.mwJeuxEnPlus === true
+}
+
+/**
+ * @param {boolean} val Vrai pour montrer le bouton.
+ */
+exports.setJeuxEnPlus = function(val){
+    config.settings.launcher.mwJeuxEnPlus = val === true
 }

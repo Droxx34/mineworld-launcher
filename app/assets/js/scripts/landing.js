@@ -113,22 +113,53 @@ function setLaunchEnabled(val){
 }
 
 /**
- * MineWorld (20/11/2026 ; 22/12/2026 : un jeu par compte) : les Minecraft ouverts, un par compte. Pour un
+ * MineWorld (20/11/2026 ; 22/12/2026 : un jeu par compte ; 23/12/2026 : jeux en plus) : les Minecraft ouverts. Pour un
  * compte déjà en jeu, le bouton reste grisé (« MINECRAFT EST LANCÉ ») jusqu'à la fermeture de son jeu ; pour un autre
  * compte, il redevient JOUER.
  */
-const mwJeux = new Map()   // identifiant du compte → processus de son jeu
+const mwJeux = new Map()   // « compte#numéro » → processus du jeu (1 = jeu normal, 2 et 3 = jeux en plus)
+const MW_DERNIER_JEU = 3   // comme le serveur : deux jeux en plus au maximum
+let mwNumero = 1           // numéro du lancement en cours
 let mwServeurPret = true
 let mwClicEnCours = false
+
+const mwCleJeu = (uuid, numero) => uuid + '#' + numero
+
+/** Numéros des jeux ouverts avec ce compte. */
+function mwNumerosOuverts(uuid){
+    const numeros = []
+    for(let n = 1; n <= MW_DERNIER_JEU; n++){
+        if(mwJeux.has(mwCleJeu(uuid, n))) numeros.push(n)
+    }
+    return numeros
+}
+
+/** Premier numéro libre pour un jeu en plus, ou 0 (jeu normal fermé, ou maximum atteint). */
+function mwNumeroLibre(uuid){
+    if(!mwJeux.has(mwCleJeu(uuid, 1))) return 0
+    for(let n = 2; n <= MW_DERNIER_JEU; n++){
+        if(!mwJeux.has(mwCleJeu(uuid, n))) return n
+    }
+    return 0
+}
+
+/** Pour « TES COMPTES » (mineworld-accueil.js) : jeux ouverts avec ce compte, et peut-on en ouvrir un de plus ? */
+window.mwEtatJeux = uuid => ({
+    ouverts: mwNumerosOuverts(uuid).length,
+    normal: mwJeux.has(mwCleJeu(uuid, 1)),
+    maximum: mwNumeroLibre(uuid) === 0,
+    libre: mwServeurPret && !mwClicEnCours && !document.getElementById('launch_button').hasAttribute('encours')
+})
 
 /** Remet le bouton JOUER dans l'état du compte choisi. */
 function mwMajBouton(){
     const compte = ConfigManager.getModeLancement() === 'officiel' ? null : ConfigManager.getSelectedAccount()
-    const lance = compte != null && mwJeux.has(compte.uuid)
+    const lance = compte != null && mwJeux.has(mwCleJeu(compte.uuid, 1))
     const bouton = document.getElementById('launch_button')
     bouton.toggleAttribute('jeulance', lance && !bouton.hasAttribute('encours'))
     bouton.disabled = !mwServeurPret || lance
     bouton.title = lance ? 'Ce compte est déjà en jeu. Choisis un autre compte pour ouvrir un deuxième Minecraft.' : ''
+    if(typeof window.mwMajComptes === 'function') window.mwMajComptes()
 }
 
 /** Un Minecraft lancé par ce launcher tourne-t-il encore ? (uicore.js : pas de mise à jour du launcher pendant ce temps) */
@@ -151,20 +182,28 @@ function mwRevenir(){
 }
 
 // Bind launch button
-document.getElementById('launch_button').addEventListener('click', async e => {
+document.getElementById('launch_button').addEventListener('click', () => mwLancer(false))
+
+/** MineWorld (23/12/2026) : bouton « + Jeu en plus » : un autre Minecraft avec le compte choisi, déjà en jeu. */
+window.mwJeuEnPlus = () => mwLancer(true)
+
+async function mwLancer(enPlus){
     // MineWorld : mode « launcher officiel » (voir mineworld-accueil.js et mineworld-officiel.js).
     if(ConfigManager.getModeLancement() === 'officiel'){
         await window.mwLancerOfficiel()
         return
     }
-    // MineWorld (22/12/2026) : un seul lancement à la fois, et jamais deux jeux avec le même compte
+    // MineWorld (22/12/2026) : un seul lancement à la fois, et jamais deux jeux normaux avec le même compte
     if(mwClicEnCours || document.getElementById('launch_button').hasAttribute('encours')){
         return
     }
-    if(ConfigManager.getSelectedAccount() != null && mwJeux.has(ConfigManager.getSelectedAccount().uuid)){
+    const compte = ConfigManager.getSelectedAccount()
+    const numero = enPlus ? (compte != null && ConfigManager.getJeuxEnPlus() ? mwNumeroLibre(compte.uuid) : 0) : 1
+    if(numero === 0 || (compte != null && mwJeux.has(mwCleJeu(compte.uuid, numero)))){
         mwMajBouton()
         return
     }
+    mwNumero = numero
     // MineWorld : sans compte choisi, JOUER mène à la connexion Microsoft au lieu de lancer le jeu.
     if(ConfigManager.getSelectedAccount() == null){
         loginOptionsCancelEnabled(true)
@@ -191,6 +230,7 @@ document.getElementById('launch_button').addEventListener('click', async e => {
             loggerLanding.warn('Validation du compte impossible, on continue.', e)
         } finally {
             mwClicEnCours = false
+            mwMajBouton()
         }
     }
     try {
@@ -217,7 +257,7 @@ document.getElementById('launch_button').addEventListener('click', async e => {
         loggerLanding.error('Unhandled error in during launch process.', err)
         showLaunchFailure(Lang.queryJS('landing.launch.failureTitle'), Lang.queryJS('landing.launch.failureText'))
     }
-})
+}
 
 // Bind settings button
 document.getElementById('settingsMediaButton').onclick = async e => {
@@ -611,6 +651,7 @@ async function dlAsync(login = true) {
     // launching the game.
 
     const loggerLaunchSuite = LoggerUtil.getLogger('LaunchSuite')
+    const numero = mwNumero
 
     setLaunchDetails(Lang.queryJS('landing.dlAsync.loadingServerInfo'))
 
@@ -727,7 +768,7 @@ async function dlAsync(login = true) {
 
     if(login) {
         loggerLaunchSuite.info(`Sending selected account (${authUser.displayName}) to ProcessBuilder.`)
-        let pb = new ProcessBuilder(serv, versionData, modLoaderData, authUser, remote.app.getVersion())
+        let pb = new ProcessBuilder(serv, versionData, modLoaderData, authUser, remote.app.getVersion(), numero)
         setLaunchDetails(Lang.queryJS('landing.dlAsync.launchingGame'))
 
         // const SERVER_JOINED_REGEX = /\[.+\]: \[CHAT\] [a-zA-Z0-9_]{1,16} joined the game/
@@ -793,12 +834,12 @@ async function dlAsync(login = true) {
             proc.stderr.on('data', gameErrorListener)
 
             // MineWorld (20/11/2026) : bouton grisé tant que le jeu de ce compte tourne ; il redevient JOUER à la fermeture
-            mwJeux.set(authUser.uuid, proc)
+            mwJeux.set(mwCleJeu(authUser.uuid, numero), proc)
             mwMajBouton()
             const delai = setTimeout(onLoadComplete, MAX_LINGER)
             proc.on('close', () => {
                 clearTimeout(delai)
-                mwJeux.delete(authUser.uuid)
+                mwJeux.delete(mwCleJeu(authUser.uuid, numero))
                 onLoadComplete()
                 mwMajBouton()
                 if(mwJeux.size === 0){

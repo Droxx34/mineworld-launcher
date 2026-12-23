@@ -1153,6 +1153,9 @@ body {
     border: 1px solid var(--mw-bord);
     background: rgba(255, 255, 255, 0.04);
 }
+.mwReglage[hidden] {
+    display: none;
+}
 .mwReglageTexte {
     flex: 1;
     min-width: 0;
@@ -1294,6 +1297,11 @@ body {
 }
 .mwBoutonGris:hover {
     background: rgba(255, 255, 255, 0.15);
+}
+.mwBoutonGris:disabled {
+    opacity: 0.45;
+    cursor: default;
+    background: rgba(255, 255, 255, 0.08);
 }
 .mwBoutonCyan {
     padding: 10px 18px;
