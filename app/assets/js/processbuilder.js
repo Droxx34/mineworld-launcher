@@ -36,7 +36,7 @@ function memoireDeDepart(min, max){
  */
 class ProcessBuilder {
 
-    constructor(distroServer, vanillaManifest, modManifest, authUser, launcherVersion){
+    constructor(distroServer, vanillaManifest, modManifest, authUser, launcherVersion, numeroJeu = 1){
         this.gameDir = path.join(ConfigManager.getInstanceDirectory(), distroServer.rawServer.id)
         this.commonDir = ConfigManager.getCommonDirectory()
         this.server = distroServer
@@ -44,6 +44,8 @@ class ProcessBuilder {
         this.modManifest = modManifest
         this.authUser = authUser
         this.launcherVersion = launcherVersion
+        // MineWorld (23/12/2026) : 1 = jeu normal, 2 ou 3 = jeu en plus avec le même compte (lu par le mod)
+        this.numeroJeu = numeroJeu
         this.forgeModListFile = path.join(this.gameDir, 'forgeMods.list') // 1.13+
         this.fmlDir = path.join(this.gameDir, 'forgeModList.json')
         this.llDir = path.join(this.gameDir, 'liteloaderModList.json')
@@ -442,6 +444,9 @@ class ProcessBuilder {
         args.push('-Xmx' + ConfigManager.getMaxRAM(this.server.rawServer.id))
         args.push('-Xms' + memoireDeDepart(ConfigManager.getMinRAM(this.server.rawServer.id), ConfigManager.getMaxRAM(this.server.rawServer.id)))
         args = args.concat(ConfigManager.getJVMOptions(this.server.rawServer.id))
+        if(this.numeroJeu > 1){
+            args.push('-Dmineworld.jeu=' + this.numeroJeu)
+        }
 
         // Main Java Class
         args.push(this.modManifest.mainClass)
