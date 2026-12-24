@@ -1153,6 +1153,9 @@ body {
     border: 1px solid var(--mw-bord);
     background: rgba(255, 255, 255, 0.04);
 }
+.mwReglage[hidden] {
+    display: none;
+}
 .mwReglageTexte {
     flex: 1;
     min-width: 0;
@@ -1294,6 +1297,11 @@ body {
 }
 .mwBoutonGris:hover {
     background: rgba(255, 255, 255, 0.15);
+}
+.mwBoutonGris:disabled {
+    opacity: 0.45;
+    cursor: default;
+    background: rgba(255, 255, 255, 0.08);
 }
 .mwBoutonCyan {
     padding: 10px 18px;
@@ -1516,6 +1524,18 @@ body {
 }
 #launch_button[encours] .mwEnCours {
     display: inline;
+}
+/* MineWorld (20/11/2026) : Minecraft tourne, le bouton reste grisé jusqu'à la fermeture du jeu */
+.mwLance,
+#launch_button[jeulance] .mwJouer,
+#launch_button[jeulance] .mwEnCours {
+    display: none;
+}
+#launch_button[jeulance] .mwLance {
+    display: inline;
+}
+#launch_button[jeulance] {
+    font-size: 15px;
 }
 
 /* ───────────── première ouverture et connexion ───────────── */

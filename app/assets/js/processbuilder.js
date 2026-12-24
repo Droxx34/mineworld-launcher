@@ -12,6 +12,19 @@ const ConfigManager            = require('./configmanager')
 
 const logger = LoggerUtil.getLogger('ProcessBuilder')
 
+/**
+ * (29/11/2026, un joueur plantait au démarrage avec 7 Go : -Xms = -Xmx réservait toute la mémoire dès le lancement, il ne
+ * restait plus rien à Windows et au pilote graphique, « Out of memory ») Mémoire de départ de Java : 2 Go au plus, le reste
+ * est pris seulement si le jeu en a besoin (jusqu'au maximum choisi).
+ */
+function memoireDeDepart(min, max){
+    const mo = v => {
+        const m = /^(\d+(?:\.\d+)?)([MG])$/i.exec(String(v || '').trim())
+        return m ? Math.round(parseFloat(m[1]) * (m[2].toUpperCase() === 'G' ? 1024 : 1)) : 2048
+    }
+    return Math.max(512, Math.min(mo(min), mo(max), 2048)) + 'M'
+}
+
 
 /**
  * Only forge and fabric are top level mod loaders.
@@ -23,7 +36,7 @@ const logger = LoggerUtil.getLogger('ProcessBuilder')
  */
 class ProcessBuilder {
 
-    constructor(distroServer, vanillaManifest, modManifest, authUser, launcherVersion){
+    constructor(distroServer, vanillaManifest, modManifest, authUser, launcherVersion, numeroJeu = 1){
         this.gameDir = path.join(ConfigManager.getInstanceDirectory(), distroServer.rawServer.id)
         this.commonDir = ConfigManager.getCommonDirectory()
         this.server = distroServer
@@ -31,6 +44,8 @@ class ProcessBuilder {
         this.modManifest = modManifest
         this.authUser = authUser
         this.launcherVersion = launcherVersion
+        // MineWorld (23/12/2026) : 1 = jeu normal, 2 ou 3 = jeu en plus avec le même compte (lu par le mod)
+        this.numeroJeu = numeroJeu
         this.forgeModListFile = path.join(this.gameDir, 'forgeMods.list') // 1.13+
         this.fmlDir = path.join(this.gameDir, 'forgeModList.json')
         this.llDir = path.join(this.gameDir, 'liteloaderModList.json')
@@ -376,7 +391,7 @@ class ProcessBuilder {
             args.push('-Xdock:icon=' + path.join(__dirname, '..', 'images', 'minecraft.icns'))
         }
         args.push('-Xmx' + ConfigManager.getMaxRAM(this.server.rawServer.id))
-        args.push('-Xms' + ConfigManager.getMinRAM(this.server.rawServer.id))
+        args.push('-Xms' + memoireDeDepart(ConfigManager.getMinRAM(this.server.rawServer.id), ConfigManager.getMaxRAM(this.server.rawServer.id)))
         args = args.concat(ConfigManager.getJVMOptions(this.server.rawServer.id))
         args.push('-Djava.library.path=' + tempNativePath)
 
@@ -427,8 +442,11 @@ class ProcessBuilder {
             args.push('-Xdock:icon=' + path.join(__dirname, '..', 'images', 'minecraft.icns'))
         }
         args.push('-Xmx' + ConfigManager.getMaxRAM(this.server.rawServer.id))
-        args.push('-Xms' + ConfigManager.getMinRAM(this.server.rawServer.id))
+        args.push('-Xms' + memoireDeDepart(ConfigManager.getMinRAM(this.server.rawServer.id), ConfigManager.getMaxRAM(this.server.rawServer.id)))
         args = args.concat(ConfigManager.getJVMOptions(this.server.rawServer.id))
+        if(this.numeroJeu > 1){
+            args.push('-Dmineworld.jeu=' + this.numeroJeu)
+        }
 
         // Main Java Class
         args.push(this.modManifest.mainClass)
